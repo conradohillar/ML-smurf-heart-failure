@@ -3,6 +3,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from math import comb
 
 from sklearn.model_selection import cross_validate
 from sklearn.feature_selection import SequentialFeatureSelector
@@ -16,7 +17,8 @@ def compare_feature_subsets(
     cv,
     scoring,
     max_features=6,
-    n_jobs=-1
+    n_jobs=-1,
+    iterate_features=False
 ):
     features = list(feature_types.keys())
 
@@ -26,12 +28,18 @@ def compare_feature_subsets(
 
     y = np.asarray(y_train).ravel()
     results = []
-
-    for n_features in range(1, min(max_features, len(features)) + 1):
-        print("Trying ", n_features, " feature combinations", flush=True)
+    
+    for n_features in range(1 if iterate_features else min(max_features, len(features)), min(max_features, len(features)) + 1):
         subsets = combinations(features, n_features)
-
-        for subset in subsets:
+        total_subsets = comb(len(features), n_features)
+        
+        print("Trying ",n_features, "feature combinations,", total_subsets, "runs in total", flush=True)
+        
+        for i, subset in enumerate(subsets, start=1):
+            progress = int(i / total_subsets * 100)
+            if progress % 10 == 0 and int((i - 1) / total_subsets * 100) < progress:
+                print(f"{progress}% completed ({i}/{total_subsets})", flush=True)
+                
             subset = list(subset)
             X_subset = X_train[subset]
 
@@ -59,15 +67,6 @@ def compare_feature_subsets(
 
     results_df = pd.DataFrame(results)
 
-    # Average RW-RMSE across all subsets of each size
-    average_scores = (
-        results_df
-        .groupby(["model", "n_features"])["rw_rmse_mean"]
-        .mean()
-        .reset_index()
-    )
-
-    # Best subset for each model
     best_subsets = (
         results_df
         .loc[results_df.groupby("model")["rw_rmse_mean"].idxmin()]
@@ -75,27 +74,6 @@ def compare_feature_subsets(
         .reset_index(drop=True)
     )
 
-    # Plot average RW-RMSE by number of features
-    plt.figure(figsize=(10, 6))
-
-    for model_name, group in average_scores.groupby("model"):
-        plt.plot(
-            group["n_features"],
-            group["rw_rmse_mean"],
-            marker="o",
-            label=model_name
-        )
-
-    plt.xlabel("Number of features")
-    plt.ylabel("Average RW-RMSE")
-    plt.title("Average RW-RMSE by number of features")
-    plt.xticks(range(1, max_features + 1))
-    plt.legend()
-    plt.grid(True, alpha=0.3)
-    plt.tight_layout()
-    plt.show()
-
-    # Print best subset for each model
     print("\nBest feature subset per model:\n")
 
     for _, row in best_subsets.iterrows():
@@ -105,5 +83,3 @@ def compare_feature_subsets(
         print()
 
     return results_df, best_subsets
-
-from sklearn.feature_selection import SequentialFeatureSelector
